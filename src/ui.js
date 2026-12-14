@@ -1,12 +1,44 @@
 // 设置面板 UI。渲染 + 绑定；设置读写全部走 settings 存取口（setSetting 内嵌保存）。
+// 音效选择器（成功/错误）按 kind 参数化为单份 bindSoundPicker——改行为只动一处。
 import { EXTENSION_NAME, SETTING_KEYS, REASON_SUCCESS, REASON_ERROR } from './constants.js';
 import { getSetting, setSetting } from './settings.js';
-import { BUILTIN_SOUNDS, getCustomAudios, getCustomById, addCustomFile, deleteCustomItem } from './audio.js';
+import { BUILTIN_SOUNDS, getCustomAudios, getCustomById, addCustomFile, deleteCustomItem, isCustomSound, makeCustomValue, customIdOf } from './audio.js';
 import { requestNotificationPermission } from './notification.js';
 import { notify } from './notifier.js';
 
 // 控件 ID 前缀。ST 以目录名作为扩展 ID，避免与旧扩展 vertin-tips 的残留 DOM/事件冲突。
 const P = 'st-reply-notifier';
+
+// 音效选择器配置：kind（触发原因枚举，同时是控件 ID 后缀）+ 设置键 + 面板标签。
+// 双胞胎的「差异」全部浓缩在这里——其余代码只有一份。
+const PICKERS = [
+    { kind: REASON_SUCCESS, key: 'successSound', label: '成功提示音' },
+    { kind: REASON_ERROR, key: 'errorSound', label: '错误提示音' },
+];
+
+/** 单个音效选择器的 HTML 块（按 cfg 参数化） */
+function pickerHtml(cfg) {
+    return `
+                    <!-- ${cfg.label}选择 -->
+                    <div style="margin-bottom: 10px;">
+                        <label>${cfg.label}:</label>
+                        <div style="display: flex; gap: 5px; align-items: center; flex-wrap: wrap;">
+                            <select id="${P}-${cfg.kind}-select" class="text_pole" style="flex: 1; min-width: 220px;">
+                                <option value="">无</option>
+                            </select>
+                            <button id="${P}-test-sound-${cfg.kind}" class="menu_button" title="试听">
+                                <i class="fa-solid fa-volume-high"></i>
+                            </button>
+                            <button id="${P}-upload-${cfg.kind}" class="menu_button" title="上传本地文件">
+                                <i class="fa-solid fa-upload"></i>
+                            </button>
+                            <button id="${P}-delete-${cfg.kind}" class="menu_button" title="删除当前自定义音效" style="display:none;">
+                                <i class="fa-solid fa-trash"></i>
+                            </button>
+                            <input id="${P}-file-${cfg.kind}" type="file" accept="audio/*,.mp3,.wav,.ogg" style="display:none" />
+                        </div>
+                    </div>`;
+}
 
 /**
  * 渲染设置面板并绑定事件。
@@ -48,45 +80,7 @@ export function renderSettingsUI({ testNotify }) {
                         </button>
                     </div>
 
-                    <!-- 成功提示音选择 -->
-                    <div style="margin-bottom: 10px;">
-                        <label>成功提示音:</label>
-                        <div style="display: flex; gap: 5px; align-items: center; flex-wrap: wrap;">
-                            <select id="${P}-success-select" class="text_pole" style="flex: 1; min-width: 220px;">
-                                <option value="">无</option>
-                            </select>
-                            <button id="${P}-test-sound-success" class="menu_button" title="试听">
-                                <i class="fa-solid fa-volume-high"></i>
-                            </button>
-                            <button id="${P}-upload-success" class="menu_button" title="上传本地文件">
-                                <i class="fa-solid fa-upload"></i>
-                            </button>
-                            <button id="${P}-delete-success" class="menu_button" title="删除当前自定义音效" style="display:none;">
-                                <i class="fa-solid fa-trash"></i>
-                            </button>
-                            <input id="${P}-file-success" type="file" accept="audio/*,.mp3,.wav,.ogg" style="display:none" />
-                        </div>
-                    </div>
-
-                    <!-- 错误提示音选择 -->
-                    <div style="margin-bottom: 10px;">
-                        <label>错误提示音:</label>
-                        <div style="display: flex; gap: 5px; align-items: center; flex-wrap: wrap;">
-                            <select id="${P}-error-select" class="text_pole" style="flex: 1; min-width: 220px;">
-                                <option value="">无</option>
-                            </select>
-                            <button id="${P}-test-sound-error" class="menu_button" title="试听">
-                                <i class="fa-solid fa-volume-high"></i>
-                            </button>
-                            <button id="${P}-upload-error" class="menu_button" title="上传本地文件">
-                                <i class="fa-solid fa-upload"></i>
-                            </button>
-                            <button id="${P}-delete-error" class="menu_button" title="删除当前自定义音效" style="display:none;">
-                                <i class="fa-solid fa-trash"></i>
-                            </button>
-                            <input id="${P}-file-error" type="file" accept="audio/*,.mp3,.wav,.ogg" style="display:none" />
-                        </div>
-                    </div>
+                    ${PICKERS.map(pickerHtml).join('')}
 
                     <!-- 音量控制 -->
                     <div style="margin-bottom: 10px;">
@@ -146,16 +140,8 @@ function bindControls({ testNotify }) {
     $(`#${P}-test-success`).on('click', () => testNotify(REASON_SUCCESS));
     $(`#${P}-test-error`).on('click', () => testNotify(REASON_ERROR));
 
-    // ===== 音效选择 =====
-    $(`#${P}-success-select`).on('change', function () {
-        setSetting('successSound', $(this).val());
-        updateDeleteButtonVisibility();
-    });
-
-    $(`#${P}-error-select`).on('change', function () {
-        setSetting('errorSound', $(this).val());
-        updateDeleteButtonVisibility();
-    });
+    // ===== 音效选择器（双胞胎按 cfg 参数化为单份）=====
+    PICKERS.forEach(bindSoundPicker);
 
     // ===== 音量 =====
     $(`#${P}-volume`)
@@ -166,79 +152,6 @@ function bindControls({ testNotify }) {
         });
 
     $(`#${P}-volume-value`).text(Math.round(getSetting('volume') * 100));
-
-    // ===== 试听（只响声，不触发闪/通知）=====
-    $(`#${P}-test-sound-success`).on('click', () => notify({ reason: REASON_SUCCESS, soundOnly: true }));
-    $(`#${P}-test-sound-error`).on('click', () => notify({ reason: REASON_ERROR, soundOnly: true }));
-
-    // ===== 上传 =====
-    function validateFile(file) {
-        if (!file) return '未选择文件';
-        const okType = file.type?.startsWith('audio/') || /\.(mp3|wav|ogg)$/i.test(file.name || '');
-        if (!okType) return '仅支持音频文件（mp3/wav/ogg）';
-        if (file.size > 10 * 1024 * 1024) return '文件过大（>10MB）';
-        return '';
-    }
-
-    async function afterAdd(kind, rec) {
-        const value = `idb:${rec.id}`;
-        setSetting(kind === REASON_SUCCESS ? 'successSound' : 'errorSound', value);
-        updateSelectOptions();
-        if (window.toastr) toastr.success('已添加并选中音频');
-    }
-
-    $(`#${P}-upload-success`).on('click', () => $(`#${P}-file-success`).val('').trigger('click'));
-    $(`#${P}-file-success`).on('change', async function () {
-        const file = this.files && this.files[0];
-        const msg = validateFile(file);
-        if (msg) { if (window.toastr) toastr.error(msg); return; }
-        try {
-            const rec = await addCustomFile(REASON_SUCCESS, file);
-            await afterAdd(REASON_SUCCESS, rec);
-        } catch (e) {
-            console.error(`[${EXTENSION_NAME}] 上传失败:`, e);
-            if (window.toastr) toastr.error('添加失败');
-        }
-    });
-
-    $(`#${P}-upload-error`).on('click', () => $(`#${P}-file-error`).val('').trigger('click'));
-    $(`#${P}-file-error`).on('change', async function () {
-        const file = this.files && this.files[0];
-        const msg = validateFile(file);
-        if (msg) { if (window.toastr) toastr.error(msg); return; }
-        try {
-            const rec = await addCustomFile(REASON_ERROR, file);
-            await afterAdd(REASON_ERROR, rec);
-        } catch (e) {
-            console.error(`[${EXTENSION_NAME}] 上传失败:`, e);
-            if (window.toastr) toastr.error('添加失败');
-        }
-    });
-
-    // ===== 删除自定义音效 =====
-    async function handleDelete(kind) {
-        const val = getSetting(kind === REASON_SUCCESS ? 'successSound' : 'errorSound');
-        if (!val || typeof val !== 'string' || !val.startsWith('idb:')) {
-            if (window.toastr) toastr.warning('只能删除自定义音效');
-            return;
-        }
-        const rec = getCustomById(kind, val.slice(4));
-        const name = rec?.name || '此音效';
-        if (!confirm(`确定要删除「${name}」吗？此操作不可恢复。`)) return;
-
-        try {
-            await deleteCustomItem(val.slice(4));
-            setSetting(kind === REASON_SUCCESS ? 'successSound' : 'errorSound', '');
-            updateSelectOptions();
-            if (window.toastr) toastr.success('已删除音效');
-        } catch (e) {
-            console.error(`[${EXTENSION_NAME}] 删除失败:`, e);
-            if (window.toastr) toastr.error('删除失败');
-        }
-    }
-
-    $(`#${P}-delete-success`).on('click', () => handleDelete(REASON_SUCCESS));
-    $(`#${P}-delete-error`).on('click', () => handleDelete(REASON_ERROR));
 
     // ===== 折叠面板 =====
     $(`#${P}-header`).off('click').on('click', function (e) {
@@ -258,23 +171,83 @@ function bindControls({ testNotify }) {
     });
 }
 
+/** 单个音效选择器的全部行为（选择/试听/上传/删除） */
+function bindSoundPicker(cfg) {
+    // 下拉选择：写走存取口，保存内嵌
+    $(`#${P}-${cfg.kind}-select`).on('change', function () {
+        setSetting(cfg.key, $(this).val());
+    });
+
+    // 试听（只响声，不触发闪/通知）
+    $(`#${P}-test-sound-${cfg.kind}`).on('click', () => notify({ reason: cfg.kind, soundOnly: true }));
+
+    // 上传本地文件 → IndexedDB，值构造经 makeCustomValue（语法唯一 owner 在 audio.js）
+    $(`#${P}-upload-${cfg.kind}`).on('click', () => $(`#${P}-file-${cfg.kind}`).val('').trigger('click'));
+    $(`#${P}-file-${cfg.kind}`).on('change', async function () {
+        const file = this.files && this.files[0];
+        const msg = validateFile(file);
+        if (msg) { if (window.toastr) toastr.error(msg); return; }
+        try {
+            const rec = await addCustomFile(cfg.kind, file);
+            setSetting(cfg.key, makeCustomValue(rec.id));
+            updateSelectOptions();
+            if (window.toastr) toastr.success('已添加并选中音频');
+        } catch (e) {
+            console.error(`[${EXTENSION_NAME}] 上传失败:`, e);
+            if (window.toastr) toastr.error('添加失败');
+        }
+    });
+
+    // 删除当前自定义音效
+    $(`#${P}-delete-${cfg.kind}`).on('click', async function () {
+        const val = getSetting(cfg.key);
+        if (!isCustomSound(val)) {
+            if (window.toastr) toastr.warning('只能删除自定义音效');
+            return;
+        }
+        const id = customIdOf(val);
+        const rec = getCustomById(cfg.kind, id);
+        const name = rec?.name || '此音效';
+        if (!confirm(`确定要删除「${name}」吗？此操作不可恢复。`)) return;
+
+        try {
+            await deleteCustomItem(id);
+            setSetting(cfg.key, '');
+            updateSelectOptions();
+            if (window.toastr) toastr.success('已删除音效');
+        } catch (e) {
+            console.error(`[${EXTENSION_NAME}] 删除失败:`, e);
+            if (window.toastr) toastr.error('删除失败');
+        }
+    });
+}
+
+function validateFile(file) {
+    if (!file) return '未选择文件';
+    const okType = file.type?.startsWith('audio/') || /\.(mp3|wav|ogg)$/i.test(file.name || '');
+    if (!okType) return '仅支持音频文件（mp3/wav/ogg）';
+    if (file.size > 10 * 1024 * 1024) return '文件过大（>10MB）';
+    return '';
+}
+
 // 构建下拉选项（内置 + 自定义），回显当前值（存取口现取）。
 function updateSelectOptions() {
-    const successSelect = $(`#${P}-success-select`);
-    const errorSelect = $(`#${P}-error-select`);
     const customs = getCustomAudios();
 
-    const fill = (select, kind, builtinList, settingsValue) => {
+    for (const cfg of PICKERS) {
+        const select = $(`#${P}-${cfg.kind}-select`);
+        const settingsValue = getSetting(cfg.key);
+
         select.empty();
         select.append('<option value="">无</option>');
 
-        builtinList.forEach((file) => {
+        BUILTIN_SOUNDS[cfg.kind].forEach((file) => {
             const label = file.replace(/\.[^/.]+$/, '');
             select.append(`<option value="${file}">${label}</option>`);
         });
 
-        (customs[kind] || []).forEach((rec) => {
-            const value = `idb:${rec.id}`;
+        (customs[cfg.kind] || []).forEach((rec) => {
+            const value = makeCustomValue(rec.id);
             const label = `[自定义] ${rec.name || ('音频 ' + rec.id.slice(0, 6))}`;
             select.append(`<option value="${value}">${label}</option>`);
         });
@@ -285,17 +258,14 @@ function updateSelectOptions() {
             select.append(`<option value="${settingsValue}">${label}（未探测到）</option>`);
         }
         select.val(settingsValue || '');
-    };
-
-    fill(successSelect, REASON_SUCCESS, BUILTIN_SOUNDS.success, getSetting('successSound'));
-    fill(errorSelect, REASON_ERROR, BUILTIN_SOUNDS.error, getSetting('errorSound'));
+    }
 
     updateDeleteButtonVisibility();
 }
 
+// 删除按钮仅当选中自定义音效时显示
 function updateDeleteButtonVisibility() {
-    const successVal = getSetting('successSound');
-    const errorVal = getSetting('errorSound');
-    $(`#${P}-delete-success`).toggle(typeof successVal === 'string' && successVal.startsWith('idb:'));
-    $(`#${P}-delete-error`).toggle(typeof errorVal === 'string' && errorVal.startsWith('idb:'));
+    for (const cfg of PICKERS) {
+        $(`#${P}-delete-${cfg.kind}`).toggle(isCustomSound(getSetting(cfg.key)));
+    }
 }

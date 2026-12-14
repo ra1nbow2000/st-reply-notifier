@@ -45,6 +45,25 @@ export const BUILTIN_SOUNDS = Object.freeze({
     ],
 });
 
+// ===== 音效值语法（'' / 内置文件名 / idb:<uuid>）的唯一 owner =====
+// 构造与解析全部经这三个纯函数，前缀变更只动这里（见 GLOSSARY「音效值」）。
+const IDB_VALUE_PREFIX = 'idb:';
+
+/** 是否为自定义（IndexedDB）音效值 */
+export function isCustomSound(value) {
+    return typeof value === 'string' && value.startsWith(IDB_VALUE_PREFIX);
+}
+
+/** 由记录 ID 构造音效值 */
+export function makeCustomValue(id) {
+    return IDB_VALUE_PREFIX + id;
+}
+
+/** 从音效值解析记录 ID */
+export function customIdOf(value) {
+    return value.slice(IDB_VALUE_PREFIX.length);
+}
+
 // ===== 自定义音频（IndexedDB 本地上传） =====
 const IDB_DB_NAME = 'st-reply-notifier';
 const IDB_STORE = 'audios';
@@ -214,8 +233,8 @@ function buildAudio(kind, value, volume) {
         let src = '';
 
         // idb 值解析；记录丢失（清站点数据/换设备）→ 回退默认音，设置原样保留
-        if (typeof value === 'string' && value.startsWith('idb:')) {
-            const rec = getCustomById(kind, value.slice(4));
+        if (isCustomSound(value)) {
+            const rec = getCustomById(kind, customIdOf(value));
             if (rec?.data) {
                 // 重建前回收上一代对象 URL（每次重建必 revoke，泄漏面归零）
                 if (objectURLs[kind]) URL.revokeObjectURL(objectURLs[kind]);
