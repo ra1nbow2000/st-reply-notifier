@@ -12,8 +12,12 @@ jQuery(async () => {
     // 1. 等 ST 扩展设置载入完毕（initExtensions 先于 getSettings 的竞态，12-13 事故根因）
     await waitForExtensionSettings(eventSource, event_types);
 
-    // 2. 初始化设置（含 vertin-tips 旧设置迁移）
-    const settings = initSettings(extension_settings);
+    // 2. 初始化设置存取口（注入宿主容器与保存函数；含 vertin-tips 旧设置迁移，
+    //    迁移发生时立即落盘）
+    const migrated = initSettings(extension_settings, saveSettingsDebounced);
+    if (migrated) {
+        console.log(`[${EXTENSION_NAME}] vertin-tips 设置已迁移并落盘`);
+    }
 
     // 3. 初始化音频（含 vertin-tips 旧 IndexedDB 自定义音效迁移），失败不阻断
     try {
@@ -21,10 +25,10 @@ jQuery(async () => {
     } catch (e) {
         console.warn(`[${EXTENSION_NAME}] IndexedDB 初始化失败，自定义音效不可用:`, e);
     }
-    refreshAudioCache(settings);
+    refreshAudioCache();
 
-    // 4. 生成状态机 + 三事件接线
-    const tracker = createGenerationTracker({ settings, eventSource, event_types });
+    // 4. 生成状态机 + 三事件接线（设置由存取口现取，不注入）
+    const tracker = createGenerationTracker({ eventSource, event_types });
 
     // 5. 失败检测双拦截（fetch / toastr）
     interceptFetchErrors(tracker);
@@ -32,12 +36,10 @@ jQuery(async () => {
 
     // 6. 设置面板
     renderSettingsUI({
-        settings,
-        saveSettingsDebounced,
-        onAudioSourceChanged: () => refreshAudioCache(settings),
+        onAudioSourceChanged: () => refreshAudioCache(),
         testNotify: (reason) => {
             // 通道测试：强制绕过聚焦门槛，声+闪+通知全管线走一遍
-            notify({ reason, settings, force: true });
+            notify({ reason, force: true });
         },
     });
 

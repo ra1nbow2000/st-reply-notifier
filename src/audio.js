@@ -1,5 +1,7 @@
 // 音频资产清单与播放。零网络请求：清单写死仓库内全部文件。
+// 设置经 settings 存取口现取，不持引用。
 import { EXTENSION_FOLDER_PATH, REASON_SUCCESS, REASON_ERROR } from './constants.js';
+import { getSetting } from './settings.js';
 
 // 内置音效固定清单（与仓库 audio/ 目录一一对应，34 个全量）。
 // 12-13 之前用 HEAD 探测扫描文件夹，在部分环境不可靠还发网络请求，已废弃。
@@ -42,10 +44,6 @@ export const BUILTIN_SOUNDS = Object.freeze({
         '钢管（音量注意）.mp3',
     ],
 });
-
-// kind 语义别名，供 UI 层拼函数名
-export const KIND_SUCCESS = REASON_SUCCESS;
-export const KIND_ERROR = REASON_ERROR;
 
 // ===== 自定义音频（IndexedDB 本地上传） =====
 const IDB_DB_NAME = 'st-reply-notifier';
@@ -237,28 +235,31 @@ function buildAudio(kind, value, volume) {
     }
 }
 
-/** 按当前设置重建两类 Audio 实例（换音源/换音量时调用）。 */
-export function refreshAudioCache(settings) {
-    audioCache[REASON_SUCCESS] = buildAudio(REASON_SUCCESS, settings.successSound, settings.volume);
-    audioCache[REASON_ERROR] = buildAudio(REASON_ERROR, settings.errorSound, settings.volume);
+/** 按当前设置重建两类 Audio 实例（换音源/换音量时调用）。设置现取。 */
+export function refreshAudioCache() {
+    audioCache[REASON_SUCCESS] = buildAudio(REASON_SUCCESS, getSetting('successSound'), getSetting('volume'));
+    audioCache[REASON_ERROR] = buildAudio(REASON_ERROR, getSetting('errorSound'), getSetting('volume'));
 }
 
 /**
  * 播放。返回 true 表示已触发播放（即便被浏览器拦截也返回 true——
  * 拦截属环境问题，不该让调用方误以为“没配置声音”）。
+ * 音量现取（滑块拖动实时生效）；音源值现取。
  * @returns {boolean}
  */
-export function playSound(kind, settings) {
+export function playSound(kind) {
+    const value = kind === REASON_SUCCESS ? getSetting('successSound') : getSetting('errorSound');
+    const volume = getSetting('volume');
     let audio = audioCache[kind];
     if (!audio) {
         // 懒重建：设置面板可能在外部改过
-        audio = buildAudio(kind, kind === REASON_SUCCESS ? settings.successSound : settings.errorSound, settings.volume);
+        audio = buildAudio(kind, value, volume);
         audioCache[kind] = audio;
         if (!audio) return false;
     }
     try {
         audio.currentTime = 0;
-        audio.volume = settings.volume;
+        audio.volume = volume;
         audio.play().catch((e) => {
             console.warn('[st-reply-notifier] 播放被浏览器拦截（自动播放策略）:', e?.message || e);
         });

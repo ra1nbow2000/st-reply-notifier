@@ -1,21 +1,20 @@
-// 设置面板 UI。控件与 settings 对象直连；每次变更后 saveSettingsDebounced。
-import { EXTENSION_NAME, SETTING_KEYS } from './constants.js';
+// 设置面板 UI。渲染 + 绑定；设置读写全部走 settings 存取口（setSetting 内嵌保存）。
+import { EXTENSION_NAME, SETTING_KEYS, REASON_SUCCESS, REASON_ERROR } from './constants.js';
+import { getSetting, setSetting } from './settings.js';
 import { BUILTIN_SOUNDS, getCustomAudios, getCustomById, addCustomFile, deleteCustomItem } from './audio.js';
 import { requestNotificationPermission } from './notification.js';
 import { notify } from './notifier.js';
 
-// 控件 ID 前缀。扩展目录改名后 ID 也随之变，避免与旧扩展 vertin-tips 的残留 DOM/事件冲突。
+// 控件 ID 前缀。ST 以目录名作为扩展 ID，避免与旧扩展 vertin-tips 的残留 DOM/事件冲突。
 const P = 'st-reply-notifier';
 
 /**
  * 渲染设置面板并绑定事件。
  * @param {object} params
- * @param {object} params.settings 设置对象（settings.js initSettings 的返回值）
- * @param {Function} params.saveSettingsDebounced ST 的防抖保存
- * @param {Function} params.onAudioSourceChanged 换音源/音量后回调（重建 Audio 缓存）
+ * @param {Function} params.onAudioSourceChanged 换音源后回调（重建 Audio 缓存）
  * @param {Function} params.testNotify 测试按钮回调：触发一次完整三通道
  */
-export function renderSettingsUI({ settings, saveSettingsDebounced, onAudioSourceChanged, testNotify }) {
+export function renderSettingsUI({ onAudioSourceChanged, testNotify }) {
     const settingsHtml = `
     <div id="${P}-settings">
         <div class="inline-drawer">
@@ -107,81 +106,73 @@ export function renderSettingsUI({ settings, saveSettingsDebounced, onAudioSourc
     </div>`;
 
     $('#extensions_settings').append(settingsHtml);
-    bindControls({ settings, saveSettingsDebounced, onAudioSourceChanged, testNotify });
-    updateSelectOptions(settings);
+    bindControls({ onAudioSourceChanged, testNotify });
+    updateSelectOptions();
 }
 
-function bindControls({ settings, saveSettingsDebounced, onAudioSourceChanged, testNotify }) {
-    // ===== 三通道开关 =====
+function bindControls({ onAudioSourceChanged, testNotify }) {
+    // ===== 三通道开关（写走 setSetting，保存内嵌）=====
     $(`#${P}-sound-enabled`)
-        .prop('checked', settings[SETTING_KEYS.SOUND])
+        .prop('checked', getSetting(SETTING_KEYS.SOUND))
         .on('change', function () {
-            settings[SETTING_KEYS.SOUND] = $(this).prop('checked');
-            saveSettingsDebounced();
+            setSetting(SETTING_KEYS.SOUND, $(this).prop('checked'));
         });
 
     $(`#${P}-flash-enabled`)
-        .prop('checked', settings[SETTING_KEYS.FLASH])
+        .prop('checked', getSetting(SETTING_KEYS.FLASH))
         .on('change', function () {
-            settings[SETTING_KEYS.FLASH] = $(this).prop('checked');
-            saveSettingsDebounced();
+            setSetting(SETTING_KEYS.FLASH, $(this).prop('checked'));
         });
 
     // 桌面通知开关：打开时请求授权；拒绝则回弹开关并提示
     $(`#${P}-notification-enabled`)
-        .prop('checked', settings[SETTING_KEYS.NOTIFICATION])
+        .prop('checked', getSetting(SETTING_KEYS.NOTIFICATION))
         .on('change', async function () {
             const checked = $(this).prop('checked');
             if (checked) {
                 const perm = await requestNotificationPermission();
                 if (perm !== 'granted') {
                     $(this).prop('checked', false);
-                    settings[SETTING_KEYS.NOTIFICATION] = false;
+                    setSetting(SETTING_KEYS.NOTIFICATION, false);
                     if (window.toastr) {
                         toastr.warning(perm === 'unsupported' ? '此浏览器不支持桌面通知' : '桌面通知权限被拒绝，请在浏览器地址栏允许通知后重试');
                     }
-                    saveSettingsDebounced();
                     return;
                 }
             }
-            settings[SETTING_KEYS.NOTIFICATION] = checked;
-            saveSettingsDebounced();
+            setSetting(SETTING_KEYS.NOTIFICATION, checked);
         });
 
     // ===== 通道测试按钮：声+闪+通知全管线（闪烁绕过聚焦门槛）=====
-    $(`#${P}-test-success`).on('click', () => testNotify('success'));
-    $(`#${P}-test-error`).on('click', () => testNotify('error'));
+    $(`#${P}-test-success`).on('click', () => testNotify(REASON_SUCCESS));
+    $(`#${P}-test-error`).on('click', () => testNotify(REASON_ERROR));
 
     // ===== 音效选择 =====
     $(`#${P}-success-select`).on('change', function () {
-        settings.successSound = $(this).val();
-        saveSettingsDebounced();
+        setSetting('successSound', $(this).val());
         onAudioSourceChanged();
-        updateDeleteButtonVisibility(settings);
+        updateDeleteButtonVisibility();
     });
 
     $(`#${P}-error-select`).on('change', function () {
-        settings.errorSound = $(this).val();
-        saveSettingsDebounced();
+        setSetting('errorSound', $(this).val());
         onAudioSourceChanged();
-        updateDeleteButtonVisibility(settings);
+        updateDeleteButtonVisibility();
     });
 
     // ===== 音量 =====
     $(`#${P}-volume`)
-        .val(settings.volume * 100)
+        .val(getSetting('volume') * 100)
         .on('input', function () {
-            const volume = $(this).val() / 100;
-            settings.volume = volume;
+            setSetting('volume', $(this).val() / 100);
             $(`#${P}-volume-value`).text($(this).val());
-            saveSettingsDebounced();
         });
 
-    $(`#${P}-volume-value`).text(Math.round(settings.volume * 100));
+    $(`#${P}-volume-value`).text(Math.round(getSetting('volume') * 100));
 
     // ===== 试听（只响声，不触发闪/通知）=====
-    $(`#${P}-test-sound-success`).on('click', () => notify({ reason: 'success', settings, soundOnly: true }));
-    $(`#${P}-test-sound-error`).on('click', () => notify({ reason: 'error', settings, soundOnly: true }));
+    $(`#${P}-test-sound-success`).on('click', () => notify({ reason: REASON_SUCCESS, soundOnly: true }));
+    $(`#${P}-test-sound-error`).on('click', () => notify({ reason: REASON_ERROR, soundOnly: true }));
 
     // ===== 上传 =====
     function validateFile(file) {
@@ -194,10 +185,8 @@ function bindControls({ settings, saveSettingsDebounced, onAudioSourceChanged, t
 
     async function afterAdd(kind, rec) {
         const value = `idb:${rec.id}`;
-        if (kind === 'success') settings.successSound = value;
-        else settings.errorSound = value;
-        saveSettingsDebounced();
-        updateSelectOptions(settings);
+        setSetting(kind === REASON_SUCCESS ? 'successSound' : 'errorSound', value);
+        updateSelectOptions();
         onAudioSourceChanged();
         if (window.toastr) toastr.success('已添加并选中音频');
     }
@@ -208,8 +197,8 @@ function bindControls({ settings, saveSettingsDebounced, onAudioSourceChanged, t
         const msg = validateFile(file);
         if (msg) { if (window.toastr) toastr.error(msg); return; }
         try {
-            const rec = await addCustomFile('success', file);
-            await afterAdd('success', rec);
+            const rec = await addCustomFile(REASON_SUCCESS, file);
+            await afterAdd(REASON_SUCCESS, rec);
         } catch (e) {
             console.error(`[${EXTENSION_NAME}] 上传失败:`, e);
             if (window.toastr) toastr.error('添加失败');
@@ -222,8 +211,8 @@ function bindControls({ settings, saveSettingsDebounced, onAudioSourceChanged, t
         const msg = validateFile(file);
         if (msg) { if (window.toastr) toastr.error(msg); return; }
         try {
-            const rec = await addCustomFile('error', file);
-            await afterAdd('error', rec);
+            const rec = await addCustomFile(REASON_ERROR, file);
+            await afterAdd(REASON_ERROR, rec);
         } catch (e) {
             console.error(`[${EXTENSION_NAME}] 上传失败:`, e);
             if (window.toastr) toastr.error('添加失败');
@@ -232,7 +221,7 @@ function bindControls({ settings, saveSettingsDebounced, onAudioSourceChanged, t
 
     // ===== 删除自定义音效 =====
     async function handleDelete(kind) {
-        const val = kind === 'success' ? settings.successSound : settings.errorSound;
+        const val = getSetting(kind === REASON_SUCCESS ? 'successSound' : 'errorSound');
         if (!val || typeof val !== 'string' || !val.startsWith('idb:')) {
             if (window.toastr) toastr.warning('只能删除自定义音效');
             return;
@@ -243,10 +232,8 @@ function bindControls({ settings, saveSettingsDebounced, onAudioSourceChanged, t
 
         try {
             await deleteCustomItem(val.slice(4));
-            if (kind === 'success') settings.successSound = '';
-            else settings.errorSound = '';
-            saveSettingsDebounced();
-            updateSelectOptions(settings);
+            setSetting(kind === REASON_SUCCESS ? 'successSound' : 'errorSound', '');
+            updateSelectOptions();
             onAudioSourceChanged();
             if (window.toastr) toastr.success('已删除音效');
         } catch (e) {
@@ -255,8 +242,8 @@ function bindControls({ settings, saveSettingsDebounced, onAudioSourceChanged, t
         }
     }
 
-    $(`#${P}-delete-success`).on('click', () => handleDelete('success'));
-    $(`#${P}-delete-error`).on('click', () => handleDelete('error'));
+    $(`#${P}-delete-success`).on('click', () => handleDelete(REASON_SUCCESS));
+    $(`#${P}-delete-error`).on('click', () => handleDelete(REASON_ERROR));
 
     // ===== 折叠面板 =====
     $(`#${P}-header`).off('click').on('click', function (e) {
@@ -276,8 +263,8 @@ function bindControls({ settings, saveSettingsDebounced, onAudioSourceChanged, t
     });
 }
 
-// 构建下拉选项（内置 + 自定义），回显当前值。
-function updateSelectOptions(settings) {
+// 构建下拉选项（内置 + 自定义），回显当前值（存取口现取）。
+function updateSelectOptions() {
     const successSelect = $(`#${P}-success-select`);
     const errorSelect = $(`#${P}-error-select`);
     const customs = getCustomAudios();
@@ -305,13 +292,15 @@ function updateSelectOptions(settings) {
         select.val(settingsValue || '');
     };
 
-    fill(successSelect, 'success', BUILTIN_SOUNDS.success, settings.successSound);
-    fill(errorSelect, 'error', BUILTIN_SOUNDS.error, settings.errorSound);
+    fill(successSelect, REASON_SUCCESS, BUILTIN_SOUNDS.success, getSetting('successSound'));
+    fill(errorSelect, REASON_ERROR, BUILTIN_SOUNDS.error, getSetting('errorSound'));
 
-    updateDeleteButtonVisibility(settings);
+    updateDeleteButtonVisibility();
 }
 
-function updateDeleteButtonVisibility(settings) {
-    $(`#${P}-delete-success`).toggle(typeof settings.successSound === 'string' && settings.successSound.startsWith('idb:'));
-    $(`#${P}-delete-error`).toggle(typeof settings.errorSound === 'string' && settings.errorSound.startsWith('idb:'));
+function updateDeleteButtonVisibility() {
+    const successVal = getSetting('successSound');
+    const errorVal = getSetting('errorSound');
+    $(`#${P}-delete-success`).toggle(typeof successVal === 'string' && successVal.startsWith('idb:'));
+    $(`#${P}-delete-error`).toggle(typeof errorVal === 'string' && errorVal.startsWith('idb:'));
 }
