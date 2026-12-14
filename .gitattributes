@@ -1,0 +1,5 @@
+# 源码统一 LF；音频与图标按二进制处理
+* text=auto eol=lf
+*.mp3 binary
+*.wav binary
+*.ico binary

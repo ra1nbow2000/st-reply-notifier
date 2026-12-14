@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # 语法检查：入口 + 全部 src 模块
+      - name: Syntax check
+        run: |
+          for f in index.js src/*.js; do
+            node --check "$f" && echo "OK: $f"
+          done
+
+      # eslint：仓库自带 eslint.config.mjs（浏览器环境 + ESM）
+      - name: Lint
+        run: |
+          npm install --no-save eslint@9
+          npx eslint index.js src/
