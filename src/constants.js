@@ -37,9 +37,14 @@ export function createGenerationState() {
     };
 }
 
-// 同一次失败在 fetch 拦截与 toastr 拦截两条路上各报一次，
-// 该窗口内的后续报告视为重复，只触发一次提示。
-export const DEDUP_WINDOW_MS = 1000;
+// 三个独立的时间窗（原 DEDUP_WINDOW_MS 一常量三用，耦合拆除——
+// 调任何一个不再无声改变另外两个的语义）：
+// 失败去重：同一次失败在 fetch 拦截与 toastr 拦截两条路上各报一次，窗口内只提示一次
+export const REPORT_DEDUP_MS = 1000;
+// 停止归类：手动停止时，窗口内刚发生过错误 → 视为错误导致的自动停止（照常提示）
+export const STOP_ERROR_RECENCY_MS = 1000;
+// 结束判错：生成结束时，窗口内发生过错误 → 不播成功音
+export const ENDED_ERROR_RECENCY_MS = 2000;
 
 // 生成相关的 API 路径。toastr 拦截只在命中这些词时才改写常驻，
 // 避免把“角色重命名失败”这类无关 toast 也钉在屏幕上。

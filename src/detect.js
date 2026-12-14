@@ -1,5 +1,6 @@
 // 失败检测：fetch 拦截 + toastr 拦截。ST 1.19.1 没有专门的失败事件，
-// 这两条路是失败检测的唯一来源，检测到后统一交给 tracker.reportError()。
+// 这两条路是失败检测的唯一来源。检测到错误一律上报 tracker.reportError()，
+// 生成态判定与提示去重由状态机内部私有（本模块不读任何状态）。
 import { GENERATION_TOAST_KEYWORDS } from './constants.js';
 
 // 常见 HTTP 错误码与错误关键词。toastr 拦截据此识别生成相关错误。
@@ -27,14 +28,15 @@ export function interceptFetchErrors(tracker) {
             const isApi = url.includes('/api/');
             const isError = !response.ok && response.status >= 400;
 
-            if (isApi && isError && tracker.state.isGenerating) {
+            // API 请求返回 4xx/5xx：无条件上报，状态机内部判定生成态
+            if (isApi && isError) {
                 console.log(`[st-reply-notifier] HTTP 错误 ${response.status} - ${url}`);
                 tracker.reportError();
             }
             return response;
         } catch (error) {
             const url = args[0]?.toString?.() || '';
-            if (url.includes('/api/') && tracker.state.isGenerating) {
+            if (url.includes('/api/')) {
                 console.log(`[st-reply-notifier] 网络错误: ${error.message}`);
                 tracker.reportError();
             }
@@ -79,7 +81,7 @@ export function interceptToastrErrors(tracker) {
             });
         }
 
-        if (isApiError && tracker.state.isGenerating) {
+        if (isApiError) {
             tracker.reportError();
         }
 
