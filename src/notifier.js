@@ -5,7 +5,7 @@
 import { REASON_SUCCESS, REASON_ERROR, SETTING_KEYS, REPORT_DEDUP_MS, STOP_ERROR_RECENCY_MS, ENDED_ERROR_RECENCY_MS, createGenerationState } from './constants.js';
 import { getSetting } from './settings.js';
 import { playSound } from './audio.js';
-import { tabFlasher } from './flash.js';
+import { startFlashing } from './flash.js';
 import { sendDesktopNotification } from './notification.js';
 
 const FLASH_TITLES = Object.freeze({
@@ -31,7 +31,7 @@ export function notify({ reason, force = false, soundOnly = false }) {
     // ===== 标签页闪烁通道（独立判定）=====
     const flashGate = force || !document.hasFocus();
     if (getSetting(SETTING_KEYS.FLASH) && flashGate) {
-        tabFlasher.start(FLASH_TITLES[reason]);
+        startFlashing(FLASH_TITLES[reason]);
     }
 
     // ===== 桌面通知通道（独立判定）=====
