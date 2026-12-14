@@ -1,0 +1,11 @@
+{
+  "name": "st-reply-notifier",
+  "version": "2.0.0",
+  "description": "SillyTavern 扩展：AI 回复三通道提示（提示音/标签页闪烁/桌面通知），成功与失败对称触发",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "lint": "eslint index.js src/"
+  }
+}

@@ -63,8 +63,13 @@ export function testPipeline(reason) {
  *
  * Interface = reportError() 单方法：上报一律收进来，生成态判定、时间窗口、
  * 提示去重全部内部私有——状态机的转移函数之外无任何代码能摸到状态。
+ *
+ * @param {object} params
+ * @param {object} params.eventSource ST 事件总线
+ * @param {object} params.event_types ST 事件枚举
+ * @param {Function} [params.notifyFn] 通知回调（测试注入 fake；默认生产入口 notify）
  */
-export function createGenerationTracker({ eventSource, event_types }) {
+export function createGenerationTracker({ eventSource, event_types, notifyFn = notify }) {
     const state = createGenerationState();
 
     // 提示去重时钟。与 state.lastErrorTime 分工：lastErrorTime 服务状态机语义
@@ -92,7 +97,7 @@ export function createGenerationTracker({ eventSource, event_types }) {
     function onGenerationEnded() {
         const hasError = state.wasStoppedOrError || (Date.now() - state.lastErrorTime < ENDED_ERROR_RECENCY_MS);
         if (!hasError && state.isGenerating) {
-            notify(REASON_SUCCESS);
+            notifyFn(REASON_SUCCESS);
         }
         state.isGenerating = false;
         state.wasStoppedOrError = false;
@@ -111,7 +116,7 @@ export function createGenerationTracker({ eventSource, event_types }) {
         const now = Date.now();
         if (now - lastNotifiedAt < REPORT_DEDUP_MS) return false;
         lastNotifiedAt = now;
-        notify(REASON_ERROR);
+        notifyFn(REASON_ERROR);
         return true;
     }
 

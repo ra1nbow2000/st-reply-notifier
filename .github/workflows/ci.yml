@@ -22,6 +22,10 @@ jobs:
             node --check "$f" && echo "OK: $f"
           done
 
+      # 单元测试：node:test 零依赖（值语法纯函数 / toast 归类 / 生成状态机）
+      - name: Unit tests
+        run: node --test "test/*.test.js"
+
       # eslint：仓库自带 eslint.config.mjs（浏览器环境 + ESM）
       - name: Lint
         run: |
