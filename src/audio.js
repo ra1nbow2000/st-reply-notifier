@@ -1,6 +1,6 @@
 // 音频资产清单与播放。零网络请求：清单写死仓库内全部文件。
 // 设置经 settings 存取口现取，不持引用。
-import { EXTENSION_FOLDER_PATH, REASON_SUCCESS, REASON_ERROR } from './constants.js';
+import { EXTENSION_FOLDER_PATH, REASON_SUCCESS, REASON_ERROR, createDefaultSettings } from './constants.js';
 import { getSetting } from './settings.js';
 
 // 内置音效固定清单（与仓库 audio/ 目录一一对应，34 个全量）。
@@ -192,36 +192,45 @@ export async function deleteCustomItem(id) {
 }
 
 // ===== 播放器 =====
-// Audio 实例缓存：settings 值不变就复用，改了才重建
+// Audio 实例缓存，键 = (音源值, 音量) 元组。调用时自检：键不符即重建——
+// 缓存正确性由结构保证，不依赖任何「改设置后记得刷新」的调用纪律。
 const audioCache = { [REASON_SUCCESS]: null, [REASON_ERROR]: null };
+const cacheKeys = { [REASON_SUCCESS]: null, [REASON_ERROR]: null };
+
+// idb 值失效时的回退目标：settings 默认值（仓库内置文件，永不失效）
+function fallbackValue(kind) {
+    return kind === REASON_SUCCESS ? createDefaultSettings().successSound : createDefaultSettings().errorSound;
+}
 
 /**
- * 按设置值构建 Audio 实例。值格式：
+ * 按音源值构建 Audio 实例。值格式：
  *  - ''              → null（选「无」）
  *  - 'xxx.mp3'       → 内置音效
- *  - 'idb:<uuid>'    → IndexedDB 自定义音效
+ *  - 'idb:<uuid>'    → IndexedDB 自定义音效；记录丢失时回退默认音（仅本次，不动设置）
  */
 function buildAudio(kind, value, volume) {
     try {
-        if (!value) return null;
-
-        // 释放旧对象 URL
-        if (objectURLs[kind]) {
-            URL.revokeObjectURL(objectURLs[kind]);
-            objectURLs[kind] = null;
-        }
-
+        let effective = value;
         let src = '';
+
+        // idb 值解析；记录丢失（清站点数据/换设备）→ 回退默认音，设置原样保留
         if (typeof value === 'string' && value.startsWith('idb:')) {
             const rec = getCustomById(kind, value.slice(4));
             if (rec?.data) {
+                // 重建前回收上一代对象 URL（每次重建必 revoke，泄漏面归零）
+                if (objectURLs[kind]) URL.revokeObjectURL(objectURLs[kind]);
                 const objUrl = URL.createObjectURL(rec.data);
                 src = objUrl;
                 objectURLs[kind] = objUrl;
+            } else {
+                effective = fallbackValue(kind);
+                console.warn(`[st-reply-notifier] 自定义音效 ${value} 记录丢失，本次回退默认音`);
             }
-        } else {
+        }
+
+        if (!src && effective) {
             // URL 编码拼进路径：文件名含中文与全角标点
-            src = `/${EXTENSION_FOLDER_PATH}/audio/${kind}/` + encodeURIComponent(value);
+            src = `/${EXTENSION_FOLDER_PATH}/audio/${kind}/` + encodeURIComponent(effective);
         }
         if (!src) return null;
 
@@ -235,28 +244,24 @@ function buildAudio(kind, value, volume) {
     }
 }
 
-/** 按当前设置重建两类 Audio 实例（换音源/换音量时调用）。设置现取。 */
-export function refreshAudioCache() {
-    audioCache[REASON_SUCCESS] = buildAudio(REASON_SUCCESS, getSetting('successSound'), getSetting('volume'));
-    audioCache[REASON_ERROR] = buildAudio(REASON_ERROR, getSetting('errorSound'), getSetting('volume'));
-}
-
 /**
  * 播放。返回 true 表示已触发播放（即便被浏览器拦截也返回 true——
  * 拦截属环境问题，不该让调用方误以为“没配置声音”）。
- * 音量现取（滑块拖动实时生效）；音源值现取。
+ * 音源与音量现取；缓存键不符即重建（自愈）。
  * @returns {boolean}
  */
 export function playSound(kind) {
     const value = kind === REASON_SUCCESS ? getSetting('successSound') : getSetting('errorSound');
     const volume = getSetting('volume');
-    let audio = audioCache[kind];
-    if (!audio) {
-        // 懒重建：设置面板可能在外部改过
-        audio = buildAudio(kind, value, volume);
-        audioCache[kind] = audio;
-        if (!audio) return false;
+
+    // 自检：键不符即重建（含首次懒建）
+    if (!audioCache[kind] || cacheKeys[kind] !== `${value}|${volume}`) {
+        audioCache[kind] = buildAudio(kind, value, volume);
+        cacheKeys[kind] = `${value}|${volume}`;
     }
+    const audio = audioCache[kind];
+    if (!audio) return false;
+
     try {
         audio.currentTime = 0;
         audio.volume = volume;

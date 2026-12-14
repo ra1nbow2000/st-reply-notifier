@@ -11,10 +11,9 @@ const P = 'st-reply-notifier';
 /**
  * 渲染设置面板并绑定事件。
  * @param {object} params
- * @param {Function} params.onAudioSourceChanged 换音源后回调（重建 Audio 缓存）
  * @param {Function} params.testNotify 测试按钮回调：触发一次完整三通道
  */
-export function renderSettingsUI({ onAudioSourceChanged, testNotify }) {
+export function renderSettingsUI({ testNotify }) {
     const settingsHtml = `
     <div id="${P}-settings">
         <div class="inline-drawer">
@@ -106,11 +105,11 @@ export function renderSettingsUI({ onAudioSourceChanged, testNotify }) {
     </div>`;
 
     $('#extensions_settings').append(settingsHtml);
-    bindControls({ onAudioSourceChanged, testNotify });
+    bindControls({ testNotify });
     updateSelectOptions();
 }
 
-function bindControls({ onAudioSourceChanged, testNotify }) {
+function bindControls({ testNotify }) {
     // ===== 三通道开关（写走 setSetting，保存内嵌）=====
     $(`#${P}-sound-enabled`)
         .prop('checked', getSetting(SETTING_KEYS.SOUND))
@@ -150,13 +149,11 @@ function bindControls({ onAudioSourceChanged, testNotify }) {
     // ===== 音效选择 =====
     $(`#${P}-success-select`).on('change', function () {
         setSetting('successSound', $(this).val());
-        onAudioSourceChanged();
         updateDeleteButtonVisibility();
     });
 
     $(`#${P}-error-select`).on('change', function () {
         setSetting('errorSound', $(this).val());
-        onAudioSourceChanged();
         updateDeleteButtonVisibility();
     });
 
@@ -187,7 +184,6 @@ function bindControls({ onAudioSourceChanged, testNotify }) {
         const value = `idb:${rec.id}`;
         setSetting(kind === REASON_SUCCESS ? 'successSound' : 'errorSound', value);
         updateSelectOptions();
-        onAudioSourceChanged();
         if (window.toastr) toastr.success('已添加并选中音频');
     }
 
@@ -234,7 +230,6 @@ function bindControls({ onAudioSourceChanged, testNotify }) {
             await deleteCustomItem(val.slice(4));
             setSetting(kind === REASON_SUCCESS ? 'successSound' : 'errorSound', '');
             updateSelectOptions();
-            onAudioSourceChanged();
             if (window.toastr) toastr.success('已删除音效');
         } catch (e) {
             console.error(`[${EXTENSION_NAME}] 删除失败:`, e);
