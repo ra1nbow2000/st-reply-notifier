@@ -4,7 +4,7 @@ import { extension_settings } from '../../extensions.js';
 import { EXTENSION_NAME } from './constants.js';
 import { waitForExtensionSettings, initSettings } from './settings.js';
 import { initAudioStore } from './audio.js';
-import { notify, createGenerationTracker } from './notifier.js';
+import { testPipeline, createGenerationTracker } from './notifier.js';
 import { interceptFetchErrors, interceptToastrErrors } from './detect.js';
 import { renderSettingsUI } from './ui.js';
 
@@ -33,13 +33,8 @@ jQuery(async () => {
     interceptFetchErrors(tracker);
     interceptToastrErrors(tracker);
 
-    // 6. 设置面板
-    renderSettingsUI({
-        testNotify: (reason) => {
-            // 通道测试：强制绕过聚焦门槛，声+闪+通知全管线走一遍
-            notify({ reason, force: true });
-        },
-    });
+    // 6. 设置面板（通道测试按钮 = testPipeline：按当前配置走全管线，绕聚焦门槛）
+    renderSettingsUI({ testNotify: testPipeline });
 
     console.log(`[${EXTENSION_NAME}] v2.0.0 已加载（fork 自 RaphllA/vertin-tips）`);
 });

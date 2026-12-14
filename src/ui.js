@@ -4,7 +4,7 @@ import { EXTENSION_NAME, SETTING_KEYS, REASON_SUCCESS, REASON_ERROR } from './co
 import { getSetting, setSetting } from './settings.js';
 import { BUILTIN_SOUNDS, getCustomAudios, getCustomById, addCustomFile, deleteCustomItem, isCustomSound, makeCustomValue, customIdOf } from './audio.js';
 import { requestNotificationPermission } from './notification.js';
-import { notify } from './notifier.js';
+import { previewSound } from './notifier.js';
 
 // 控件 ID 前缀。ST 以目录名作为扩展 ID，避免与旧扩展 vertin-tips 的残留 DOM/事件冲突。
 const P = 'st-reply-notifier';
@@ -179,7 +179,7 @@ function bindSoundPicker(cfg) {
     });
 
     // 试听（只响声，不触发闪/通知）
-    $(`#${P}-test-sound-${cfg.kind}`).on('click', () => notify({ reason: cfg.kind, soundOnly: true }));
+    $(`#${P}-test-sound-${cfg.kind}`).on('click', () => previewSound(cfg.kind));
 
     // 上传本地文件 → IndexedDB，值构造经 makeCustomValue（语法唯一 owner 在 audio.js）
     $(`#${P}-upload-${cfg.kind}`).on('click', () => $(`#${P}-file-${cfg.kind}`).val('').trigger('click'));

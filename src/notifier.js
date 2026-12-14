@@ -14,29 +14,45 @@ const FLASH_TITLES = Object.freeze({
 });
 
 /**
- * 统一通知入口。事件路径只传 reason；设置从存取口现取。
- * @param {object} params
- * @param {'success'|'error'} params.reason 触发原因
- * @param {boolean} [params.force] 测试按钮用：绕过聚焦门槛
- * @param {boolean} [params.soundOnly] 试听按钮用：只响声，不触发闪/通知
+ * 事件路径：生成结束（成功/失败上报）的统一入口。
+ * 门槛策略在此显式化：声音不受聚焦门槛（响声给听得见的人）；
+ * 闪烁与桌面通知只在页面未聚焦时触发（人在页面不需要提醒）。
+ * @param {'success'|'error'} reason 触发原因
  */
-export function notify({ reason, force = false, soundOnly = false }) {
-    // ===== 声音通道（独立判定，不与任何视觉通道耦合）=====
+export function notify(reason) {
     if (getSetting(SETTING_KEYS.SOUND)) {
         playSound(reason);
     }
-
-    if (soundOnly) return;
-
-    // ===== 标签页闪烁通道（独立判定）=====
-    const flashGate = force || !document.hasFocus();
-    if (getSetting(SETTING_KEYS.FLASH) && flashGate) {
+    if (document.hasFocus()) return;
+    if (getSetting(SETTING_KEYS.FLASH)) {
         startFlashing(FLASH_TITLES[reason]);
     }
+    if (getSetting(SETTING_KEYS.NOTIFICATION)) {
+        sendDesktopNotification(reason);
+    }
+}
 
-    // ===== 桌面通知通道（独立判定）=====
-    const notificationGate = force || !document.hasFocus();
-    if (getSetting(SETTING_KEYS.NOTIFICATION) && notificationGate) {
+/**
+ * 试听：无条件响声（「启用提示音」开关管的是生成时响不响，不管试听——
+ * 声音关着试听也必须有声，否则用户会误以为音效坏了）；
+ * 音量与音效值按当前设置。不触发闪烁与桌面通知。
+ * @param {'success'|'error'} kind
+ */
+export function previewSound(kind) {
+    playSound(kind);
+}
+
+/**
+ * 通道测试：三通道全管线，按当前配置走（不绕过任何开关，测的就是真实效果），
+ * 仅绕过聚焦门槛——人守在页面上测，必然聚焦，不绕过什么都看不到。
+ * @param {'success'|'error'} reason
+ */
+export function testPipeline(reason) {
+    if (getSetting(SETTING_KEYS.SOUND)) {
+        playSound(reason);
+    }
+    startFlashing(FLASH_TITLES[reason]);
+    if (getSetting(SETTING_KEYS.NOTIFICATION)) {
         sendDesktopNotification(reason);
     }
 }
@@ -76,7 +92,7 @@ export function createGenerationTracker({ eventSource, event_types }) {
     function onGenerationEnded() {
         const hasError = state.wasStoppedOrError || (Date.now() - state.lastErrorTime < ENDED_ERROR_RECENCY_MS);
         if (!hasError && state.isGenerating) {
-            notify({ reason: REASON_SUCCESS });
+            notify(REASON_SUCCESS);
         }
         state.isGenerating = false;
         state.wasStoppedOrError = false;
@@ -95,7 +111,7 @@ export function createGenerationTracker({ eventSource, event_types }) {
         const now = Date.now();
         if (now - lastNotifiedAt < REPORT_DEDUP_MS) return false;
         lastNotifiedAt = now;
-        notify({ reason: REASON_ERROR });
+        notify(REASON_ERROR);
         return true;
     }
 
