@@ -70,12 +70,13 @@ export function renderSettingsUI({ testNotify }) {
                         </label>
                     </div>
 
-                    <!-- 通道测试 -->
-                    <div style="margin-bottom: 10px;">
-                        <button id="${P}-test-success" class="menu_button">
+                    <!-- 通道测试。ST 的 .menu_button 是 width:min-content + display:flex，
+                         带文字的按钮会被压成单字宽的竖条（中文逐字可断行），须显式还原宽度 -->
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+                        <button id="${P}-test-success" class="menu_button" style="width: auto; white-space: nowrap;">
                             <i class="fa-solid fa-play"></i> 测试成功提示
                         </button>
-                        <button id="${P}-test-error" class="menu_button">
+                        <button id="${P}-test-error" class="menu_button" style="width: auto; white-space: nowrap;">
                             <i class="fa-solid fa-play"></i> 测试失败提示
                         </button>
                     </div>
