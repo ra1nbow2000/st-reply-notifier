@@ -24,7 +24,7 @@ git clone https://github.com/ra1nbow2000/st-reply-notifier
 
 然后**硬刷新**所有开着的 SillyTavern 页面（Ctrl+Shift+R），在「扩展 → 回复通知器」里开启想要的通知通道。
 
-从 vertin-tips 升级的用户：设置与自定义音效自动迁移，无需手动处理；可删除旧的 `third-party/vertin-tips` 目录。
+从 vertin-tips 升级的用户：设置与自定义音效自动迁移，无需手动处理。建议删掉旧的 `third-party/vertin-tips` 目录，两个同时装会提示两遍。
 
 ## 通道说明
 
