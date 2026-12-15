@@ -1,12 +1,12 @@
 // 装配入口。只做初始化与接线，业务逻辑全部在 src/ 模块里。
 import { eventSource, event_types, saveSettingsDebounced } from '../../../script.js';
 import { extension_settings } from '../../extensions.js';
-import { EXTENSION_NAME } from './constants.js';
-import { waitForExtensionSettings, initSettings } from './settings.js';
-import { initAudioStore } from './audio.js';
-import { testPipeline, createGenerationTracker } from './notifier.js';
-import { interceptFetchErrors, interceptToastrErrors } from './detect.js';
-import { renderSettingsUI } from './ui.js';
+import { EXTENSION_NAME } from './src/constants.js';
+import { waitForExtensionSettings, initSettings } from './src/settings.js';
+import { initAudioStore } from './src/audio.js';
+import { testPipeline, createGenerationTracker } from './src/notifier.js';
+import { interceptFetchErrors, interceptToastrErrors } from './src/detect.js';
+import { renderSettingsUI } from './src/ui.js';
 
 jQuery(async () => {
     try {
