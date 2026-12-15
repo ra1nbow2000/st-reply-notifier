@@ -21,6 +21,7 @@ export default [
                 crypto: 'readonly',
                 confirm: 'readonly',
                 Audio: 'readonly',
+                Blob: 'readonly',
                 jQuery: 'readonly',
                 $: 'readonly',
                 toastr: 'readonly',

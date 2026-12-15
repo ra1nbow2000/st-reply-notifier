@@ -31,26 +31,28 @@ export async function waitForExtensionSettings(container, eventSource, event_typ
 }
 
 /**
- * 初始化：注入宿主依赖、合并默认值、执行一次性旧版迁移。
+ * 初始化：注入宿主依赖、合并默认值、与 vertin-tips 旧键对账。
  * @param {object} container ST 的 extension_settings 容器
  * @param {Function} saveFn ST 的 saveSettingsDebounced
- * @returns {boolean} 是否发生了迁移（供装配层记日志）
+ * @returns {boolean} 容器是否被改动过（迁移或清理旧键），需要落盘
  */
 export function initSettings(container, saveFn) {
     hostContainer = container;
     hostSave = saveFn;
 
+    // 本次加载之前新槽位是否存在——这是「唯一一次迁移」的判据
+    const isFirstLoad = container[EXTENSION_NAME] === undefined;
     const existing = container[EXTENSION_NAME] || {};
     const settings = Object.assign({}, createDefaultSettings(), existing);
     container[EXTENSION_NAME] = settings;
 
-    // vertin-tips 旧键迁移：enabled → soundEnabled
+    // vertin-tips 更早期的旧键：enabled → soundEnabled
     if (existing.enabled !== undefined && existing.soundEnabled === undefined) {
         settings.soundEnabled = existing.enabled;
     }
     delete settings.enabled;
 
-    let migrated = migrateLegacy(container, settings);
+    const changed = reconcileLegacy(container, settings, isFirstLoad);
 
     // 值域清洗：布尔位必须是布尔，音量必须落在 0~1
     for (const key of [SETTING_KEYS.SOUND, SETTING_KEYS.FLASH, SETTING_KEYS.NOTIFICATION]) {
@@ -62,27 +64,33 @@ export function initSettings(container, saveFn) {
         settings.volume = 0.5;
     }
 
-    // 迁移结果立即落盘：不依赖用户后续在面板里改任何设置
-    if (migrated) hostSave?.();
-    return migrated;
+    // 改动立即落盘：不依赖用户后续在面板里改任何设置
+    if (changed) hostSave?.();
+    return changed;
 }
 
 /**
- * 一次性迁移：上游 vertin-tips 的设置搬迁。键名一致的直接带走，
- * 其余（通知开关）用默认值。完成后删除旧键，只留本扩展的。
+ * 与 vertin-tips 旧键对账。
+ * 只在新槽位首次建立时搬迁旧键的值，之后新槽位就是唯一权威。
+ * 旧扩展若还装着，会在它自己初始化时按默认值把旧键再造出来；那种旧键只清掉，
+ * 不拿它覆盖用户已经迁过来的选择。（v2.0.1 及之前每次加载都重做迁移，
+ * 把升级用户选好的音效冲成了默认值。）
  * 私有函数：一次性历史路径，不导出。
+ * @returns {boolean} 是否改动过容器
  */
-function migrateLegacy(container, settings) {
+function reconcileLegacy(container, settings, isFirstLoad) {
     const legacy = container['vertin-tips'];
-    if (!legacy || !Object.keys(legacy).length) return false;
+    if (!legacy || typeof legacy !== 'object' || !Object.keys(legacy).length) return false;
 
-    for (const key of [SETTING_KEYS.SOUND, SETTING_KEYS.FLASH, 'volume', 'successSound', 'errorSound']) {
-        if (legacy[key] !== undefined) {
-            settings[key] = legacy[key];
+    if (isFirstLoad) {
+        for (const key of [SETTING_KEYS.SOUND, SETTING_KEYS.FLASH, 'volume', 'successSound', 'errorSound']) {
+            if (legacy[key] !== undefined) {
+                settings[key] = legacy[key];
+            }
         }
+        console.log(`[${EXTENSION_NAME}] 已迁移 vertin-tips 旧设置`);
     }
     delete container['vertin-tips'];
-    console.log(`[${EXTENSION_NAME}] 已迁移 vertin-tips 旧设置`);
     return true;
 }
 

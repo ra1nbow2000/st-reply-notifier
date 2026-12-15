@@ -26,14 +26,14 @@ async function main() {
     // 1. 等 ST 扩展设置载入完毕（initExtensions 先于 getSettings 的竞态，12-13 事故根因）
     await waitForExtensionSettings(extension_settings, eventSource, event_types);
 
-    // 2. 初始化设置存取口（注入宿主容器与保存函数；含 vertin-tips 旧设置迁移，
-    //    迁移发生时立即落盘）
-    const migrated = initSettings(extension_settings, saveSettingsDebounced);
-    if (migrated) {
-        console.log(`[${EXTENSION_NAME}] vertin-tips 设置已迁移并落盘`);
+    // 2. 初始化设置存取口（注入宿主容器与保存函数）。新槽位首次建立时迁入 vertin-tips
+    //    旧设置，之后只清掉被旧扩展再造出来的旧键；有改动就立即落盘
+    const settingsChanged = initSettings(extension_settings, saveSettingsDebounced);
+    if (settingsChanged) {
+        console.log(`[${EXTENSION_NAME}] vertin-tips 旧设置已处理并落盘`);
     }
 
-    // 3. 初始化音频（含 vertin-tips 旧 IndexedDB 自定义音效迁移），失败不阻断
+    // 3. 初始化音频（首次运行时迁入 vertin-tips 旧 IndexedDB 自定义音效），失败不阻断
     try {
         await initAudioStore();
     } catch (e) {

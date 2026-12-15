@@ -39,29 +39,52 @@ export const saveSettingsDebounced = () => { globalThis.__smoke.saves += 1; };
 `;
 const STUB_EXTENSIONS = `export const extension_settings = globalThis.__smoke.container;\n`;
 
-// 最小 IndexedDB 桩：请求对象在下一个宏任务回调 onsuccess（真实 IDB 也是异步回调，
-// 调用方都是同步赋值 onsuccess 之后才等回调）。
-function fakeIndexedDB() {
-    const request = (run) => {
+// 可持久化的 IndexedDB 桩。backing 是「库名 → { stores: Map<仓库名, Map<id, 记录>> }」，
+// 在多次 boot 之间共享同一个 backing，就能验证「跨页面加载」的行为。
+// 对齐真实 IDB 的三个要点：新建库先回调 onupgradeneeded；请求都是异步回调；写操作完成后回调事务的 oncomplete。
+function fakeIndexedDB(backing) {
+    const request = (run, tx) => {
         const r = {};
         setTimeout(() => {
             r.result = run();
             r.onsuccess?.({ target: { result: r.result } });
+            if (tx) setTimeout(() => tx.oncomplete?.(), 0);
         }, 0);
         return r;
     };
-    const store = () => ({
-        getAll: () => request(() => []),
-        put: () => request(() => 1),
-        delete: () => request(() => undefined),
-    });
-    const db = {
-        objectStoreNames: { contains: () => false },
-        createObjectStore() {},
-        close() {},
-        transaction: () => ({ objectStore: store }),
+    const dbApi = (name) => {
+        const db = backing.get(name);
+        return {
+            objectStoreNames: { contains: (s) => db.stores.has(s) },
+            createObjectStore: (s) => { db.stores.set(s, new Map()); },
+            close() {},
+            transaction: (s) => {
+                const store = db.stores.get(s);
+                if (!store) throw new Error(`NotFoundError: 仓库 ${s} 不存在`);
+                const tx = { oncomplete: null, onerror: null };
+                tx.objectStore = () => ({
+                    getAll: () => request(() => [...store.values()], tx),
+                    get: (id) => request(() => store.get(id), tx),
+                    put: (rec) => request(() => { store.set(rec.id, rec); }, tx),
+                    delete: (id) => request(() => { store.delete(id); }, tx),
+                });
+                return tx;
+            },
+        };
     };
-    return { open: () => request(() => db) };
+    return {
+        open: (name) => {
+            const r = {};
+            setTimeout(() => {
+                const fresh = !backing.has(name);
+                if (fresh) backing.set(name, { stores: new Map() });
+                if (fresh) r.onupgradeneeded?.({ target: { result: dbApi(name) } });
+                r.result = dbApi(name);
+                r.onsuccess?.({ target: { result: r.result } });
+            }, 0);
+            return r;
+        },
+    };
 }
 
 // jQuery 链式桩：任何方法调用记一笔并返回自身，只有 length 给数值。
@@ -86,8 +109,9 @@ function jQueryStub(calls) {
  * @param {boolean} [opts.withIDB]
  * @param {boolean} [opts.fireSettingsEvent] 模拟「设置加载事件晚于扩展注册」（真实时序）
  * @param {object} [opts.settings] 酒馆 extension_settings 容器的初始内容
+ * @param {Map} [opts.idbBacking] IndexedDB 桩的后备存储；多次 boot 传同一个即可模拟跨页面加载
  */
-async function boot({ label, withIDB = true, fireSettingsEvent = true, settings = {} }) {
+async function boot({ label, withIDB = true, fireSettingsEvent = true, settings = {}, idbBacking }) {
     const dir = mkdtempSync(join(tmpdir(), `strn-smoke-${label}-`));
     tmpRoots.push(dir);
     const ext = join(dir, 'public', 'scripts', 'extensions', 'third-party', NAME);
@@ -127,7 +151,7 @@ async function boot({ label, withIDB = true, fireSettingsEvent = true, settings 
             load() {}
             play() { rec.plays.push(this.src); return Promise.resolve(); }
         },
-        indexedDB: withIDB ? fakeIndexedDB() : undefined,
+        indexedDB: withIDB ? fakeIndexedDB(idbBacking ?? new Map()) : undefined,
     };
     const saved = {};
     for (const [k, v] of Object.entries(stubs)) { saved[k] = globalThis[k]; globalThis[k] = v; }
@@ -236,5 +260,48 @@ test('IndexedDB 不可用：初始化照常完成，只警告一句', async () =
         assert.ok(app.rec.warns.some((w) => w.includes('IndexedDB')), '应有一条提到 IndexedDB 的警告');
     } finally {
         app.restore();
+    }
+});
+
+test('旧扩展还装着时：它用默认值把旧键造回来，也不会覆盖已迁移的设置', async () => {
+    // 第一次加载：从 vertin-tips 迁入用户的选择
+    const settings = {
+        'vertin-tips': { soundEnabled: true, flashTabEnabled: false, volume: 0.9, successSound: 'okay.mp3', errorSound: 'error.mp3' },
+    };
+    const first = await boot({ label: 'legacy1', settings });
+    first.restore();
+    assert.equal(settings[NAME].successSound, 'okay.mp3');
+
+    // 下一次页面加载：旧 vertin-tips 仍装着，它发现旧键没了，就按自己的默认值重建
+    settings['vertin-tips'] = { soundEnabled: true, flashTabEnabled: true, volume: 0.5, successSound: 'voice.mp3', errorSound: 'error_normal.mp3' };
+    const second = await boot({ label: 'legacy2', settings });
+    try {
+        assert.equal(settings[NAME].successSound, 'okay.mp3', '第二次加载不得拿复活的旧键覆盖已迁移的设置');
+        assert.equal(settings[NAME].flashTabEnabled, false);
+        assert.equal(settings[NAME].volume, 0.9);
+        assert.equal(settings[NAME].errorSound, 'error.mp3');
+        assert.equal('vertin-tips' in settings, false, '复活的旧键应再次清掉');
+        assert.ok(second.rec.saves >= 1, '清掉复活的旧键后应保存');
+    } finally {
+        second.restore();
+    }
+});
+
+test('自定义音效只迁移一次：删掉的旧音效不会在下次加载时从旧库复活', async () => {
+    const oldSound = { id: 'old-1', kind: 'success', type: 'idb', name: '旧音效.mp3', data: new Blob(['x']) };
+    const backing = new Map([['vertin-tips', { stores: new Map([['audios', new Map([['old-1', oldSound]])]]) }]]);
+
+    const first = await boot({ label: 'idb1', idbBacking: backing });
+    first.restore();
+    const newStore = backing.get(NAME).stores.get('audios');
+    assert.ok(newStore.has('old-1'), '首次加载应把旧库里的自定义音效迁过来');
+
+    // 用户在新扩展里删掉了这条
+    newStore.delete('old-1');
+    const second = await boot({ label: 'idb2', idbBacking: backing });
+    try {
+        assert.equal(newStore.has('old-1'), false, '已删除的旧音效不该在下次加载时复活');
+    } finally {
+        second.restore();
     }
 });

@@ -67,6 +67,8 @@ export function customIdOf(value) {
 // ===== 自定义音频（IndexedDB 本地上传） =====
 const IDB_DB_NAME = 'st-reply-notifier';
 const IDB_STORE = 'audios';
+// 新库里的一条标记记录：旧库已经迁过。type 不是 'idb'，不会被当成音效读出来。
+const IDB_MIGRATION_MARKER = '__legacy_migrated__';
 
 /**
  * customAudios: 内存清单，页面加载时从 IDB 载入。项结构：
@@ -107,44 +109,60 @@ async function openIDB() {
 
 /**
  * 上游 vertin-tips 把自定义音频存在 IndexedDB 库 "vertin-tips"。
- * 升级用户的手动上传不丢：打开旧库、全量复制到新库、旧库清空不删（保留回退余地）。
- * 旧库不存在或为空时静默跳过。
+ * 升级用户的手动上传不丢：打开旧库、全量复制到新库，然后在新库里留一个标记。
+ * 有标记就不再迁移——否则用户在新扩展里删掉的旧音效，下次加载又会从旧库复活
+ * （v2.0.1 及之前每次加载都重做迁移，旧库保留不删，留作回退余地）。
+ * 旧库不存在或为空时也写标记，之后不再去开它。
  */
 async function migrateIDB() {
     try {
-        const existed = await new Promise((resolve) => {
-            const req = indexedDB.open('vertin-tips');
-            req.onsuccess = (ev) => {
-                const db = ev.target.result;
-                if (!db.objectStoreNames.contains('audios')) { db.close(); resolve(false); return; }
-                resolve(db);
-            };
-            req.onerror = () => resolve(false);
-        });
-        if (!existed) return;
+        if (await migrationMarkerExists()) return;
 
-        const legacyItems = await new Promise((resolve) => {
-            const tx = existed.transaction('audios', 'readonly');
-            const req = tx.objectStore('audios').getAll();
-            req.onsuccess = () => resolve(req.result || []);
-            req.onerror = () => resolve([]);
-        }).finally(() => existed.close());
-        if (!legacyItems.length) return;
-
-        const migratedIds = [];
+        const legacyItems = await readLegacyAudios();
+        let migrated = 0;
         for (const item of legacyItems) {
             if (!item?.id || !item?.data) continue;
-            await new Promise((resolve) => {
-                const tx = idbDb.transaction(IDB_STORE, 'readwrite');
-                tx.objectStore(IDB_STORE).put(item);
-                tx.oncomplete = () => { migratedIds.push(item.id); resolve(); };
-                tx.onerror = () => resolve();
-            });
+            if (await putRecord(item)) migrated += 1;
         }
-        console.log(`[${'st-reply-notifier'}] 已迁移 vertin-tips 自定义音频 ${migratedIds.length} 个`);
+        await putRecord({ id: IDB_MIGRATION_MARKER, type: 'marker', migratedAt: Date.now() });
+
+        if (migrated) console.log(`[st-reply-notifier] 已迁移 vertin-tips 自定义音频 ${migrated} 个`);
     } catch (e) {
         console.warn('[st-reply-notifier] 旧 IndexedDB 迁移跳过:', e?.message || e);
     }
+}
+
+// 读旧库 audios 仓库的全部记录；旧库不存在或没有这个仓库时返回空数组
+function readLegacyAudios() {
+    return new Promise((resolve) => {
+        const req = indexedDB.open('vertin-tips');
+        req.onsuccess = (ev) => {
+            const db = ev.target.result;
+            if (!db.objectStoreNames.contains('audios')) { db.close(); resolve([]); return; }
+            const getAll = db.transaction('audios', 'readonly').objectStore('audios').getAll();
+            getAll.onsuccess = () => { db.close(); resolve(getAll.result || []); };
+            getAll.onerror = () => { db.close(); resolve([]); };
+        };
+        req.onerror = () => resolve([]);
+    });
+}
+
+function migrationMarkerExists() {
+    return new Promise((resolve) => {
+        const req = idbDb.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(IDB_MIGRATION_MARKER);
+        req.onsuccess = () => resolve(Boolean(req.result));
+        req.onerror = () => resolve(false);
+    });
+}
+
+// 写一条记录，事务完成才算成功
+function putRecord(rec) {
+    return new Promise((resolve) => {
+        const tx = idbDb.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(rec);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+    });
 }
 
 function uuid() {
