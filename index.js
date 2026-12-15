@@ -50,5 +50,5 @@ async function main() {
     // 6. 设置面板（通道测试按钮 = testPipeline：按当前配置走全管线，绕聚焦门槛）
     renderSettingsUI({ testNotify: testPipeline });
 
-    console.log(`[${EXTENSION_NAME}] v2.0.0 已加载（fork 自 RaphllA/vertin-tips）`);
+    console.log(`[${EXTENSION_NAME}] v2.0.1 已加载（fork 自 RaphllA/vertin-tips）`);
 }
