@@ -1,6 +1,11 @@
 // 装配入口。只做初始化与接线，业务逻辑全部在 src/ 模块里。
-import { eventSource, event_types, saveSettingsDebounced } from '../../../script.js';
-import { extension_settings } from '../../extensions.js';
+// 宿主 import 层级（与 vertin-tips 原版一致，部署位置决定）：
+// 本文件位于 public/scripts/extensions/third-party/<name>/，故
+// 主脚本 script.js 在 public 根 = 四级上；extensions.js 在 public/scripts/ = 三级上。
+// v2.0.0 曾写成三级/二级上（解析到 /scripts/script.js 与 /scripts/extensions/
+// extensions.js，均 403），模块图解析失败被 ST 吞成「[object Event]」。
+import { eventSource, event_types, saveSettingsDebounced } from '../../../../script.js';
+import { extension_settings } from '../../../extensions.js';
 import { EXTENSION_NAME } from './src/constants.js';
 import { waitForExtensionSettings, initSettings } from './src/settings.js';
 import { initAudioStore } from './src/audio.js';
