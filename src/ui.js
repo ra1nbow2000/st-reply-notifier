@@ -16,7 +16,7 @@ const PICKERS = [
     { kind: REASON_ERROR, key: 'errorSound', label: '错误提示音' },
 ];
 
-/** 单个音效选择器的 HTML 块（按 cfg 参数化） */
+/** 单个音效选择器的 HTML 块（按 cfg 参数化；首尾零空白——append 解析多行字符串时杂散换行会变成游离文本节点） */
 function pickerHtml(cfg) {
     return `
                     <!-- ${cfg.label}选择 -->
@@ -37,7 +37,7 @@ function pickerHtml(cfg) {
                             </button>
                             <input id="${P}-file-${cfg.kind}" type="file" accept="audio/*,.mp3,.wav,.ogg" style="display:none" />
                         </div>
-                    </div>`;
+                    </div>`.trim();
 }
 
 /**
