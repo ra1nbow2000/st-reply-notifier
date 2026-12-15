@@ -61,7 +61,7 @@ test('错误导致的自动停止（停止归类窗内）：不重复提示', ()
 });
 
 test('纯手动停止：不提示，也不污染下一次生成', () => {
-    const { tracker, bus, notified } = makeTracker();
+    const { bus, notified } = makeTracker();
     bus.emit(ET.GENERATION_STARTED);
     bus.emit(ET.GENERATION_STOPPED);
     assert.deepEqual(notified, [], '手动停止零提示（12-14 定案）');

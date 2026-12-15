@@ -1,0 +1,6 @@
+#!/bin/sh
+# 提交前跑单测与 lint。启用（每个克隆一次）：git config core.hooksPath .githooks
+# 输出平时静默，失败时打印末尾 40 行。
+[ -x node_modules/.bin/eslint ] || { echo "缺少 eslint：先执行 npm install"; exit 1; }
+out=$(npm test 2>&1) || { printf '%s\n' "$out" | tail -n 40; echo "✖ npm test 未通过，提交已拦下"; exit 1; }
+out=$(npm run lint 2>&1) || { printf '%s\n' "$out" | tail -n 40; echo "✖ npm run lint 未通过，提交已拦下"; exit 1; }

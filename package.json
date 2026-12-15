@@ -4,8 +4,14 @@
   "description": "SillyTavern 扩展：AI 回复三通道提示（提示音/标签页闪烁/桌面通知），成功与失败对称触发",
   "type": "module",
   "private": true,
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "test": "node --test \"test/*.test.js\"",
-    "lint": "eslint index.js src/"
+    "lint": "eslint index.js src/ test/"
+  },
+  "devDependencies": {
+    "eslint": "^9.39.5"
   }
 }

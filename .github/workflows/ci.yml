@@ -15,19 +15,12 @@ jobs:
         with:
           node-version: 22
 
-      # 语法检查：入口 + 全部 src 模块
-      - name: Syntax check
-        run: |
-          for f in index.js src/*.js; do
-            node --check "$f" && echo "OK: $f"
-          done
+      # 按锁文件安装开发依赖（只有 eslint）。依赖版本与本地一致。
+      - run: npm ci
 
-      # 单元测试：node:test 零依赖（值语法纯函数 / toast 归类 / 生成状态机）
-      - name: Unit tests
-        run: node --test "test/*.test.js"
+      # 单测：node:test 零框架依赖。含启动冒烟测试——真的加载入口并跑完初始化。
+      - name: Test
+        run: npm test
 
-      # eslint：仓库自带 eslint.config.mjs（浏览器环境 + ESM）
       - name: Lint
-        run: |
-          npm install --no-save eslint@9
-          npx eslint index.js src/
+        run: npm run lint

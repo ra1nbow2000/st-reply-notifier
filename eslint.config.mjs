@@ -1,7 +1,8 @@
 // eslint flat config。浏览器环境 + ESM；扩展跑在酒馆页面里，$ / toastr / jQuery 都是宿主注入。
+// 测试跑在 Node 里，但只用到 ES 内建与显式 import，所以和源码共用同一份全局表。
 export default [
     {
-        files: ['index.js', 'src/**/*.js'],
+        files: ['index.js', 'src/**/*.js', 'test/**/*.js'],
         languageOptions: {
             ecmaVersion: 2022,
             sourceType: 'module',
