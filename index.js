@@ -24,7 +24,7 @@ jQuery(async () => {
 
 async function main() {
     // 1. 等 ST 扩展设置载入完毕（initExtensions 先于 getSettings 的竞态，12-13 事故根因）
-    await waitForExtensionSettings(eventSource, event_types);
+    await waitForExtensionSettings(extension_settings, eventSource, event_types);
 
     // 2. 初始化设置存取口（注入宿主容器与保存函数；含 vertin-tips 旧设置迁移，
     //    迁移发生时立即落盘）

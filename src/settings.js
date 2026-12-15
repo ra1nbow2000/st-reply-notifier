@@ -1,5 +1,5 @@
 // 设置存取口（seam：extension_settings 容器由装配层注入一次）。
-// Interface = waitForExtensionSettings / initSettings / getSetting(s) / setSetting。
+// Interface = waitForExtensionSettings / initSettings / getSetting / setSetting。
 // 读写全部穿透 extension_settings[EXTENSION_NAME] 槽位现取现写——
 // 槽位对象被宿主替换时调用方手里的引用自动失效重指，引用身份是无关紧要的实现细节
 // （12-13 设置覆盖事故的根因正是「持引用 + 引用过期」，此处从结构上消灭）。
@@ -16,9 +16,11 @@ let hostSave = null;
  * 扩展脚本可能在设置加载完成前执行。不等就初始化，会拿到过期引用，
  * 后续任意一次保存都会把默认值写回、覆盖用户选择（12-13 事故根因）。
  * 兜底 3 秒：EXTENSION_SETTINGS_LOADED 若因异常未发，也照常初始化。
+ * 容器由调用方传入：此刻 initSettings 还没跑，模块内的容器引用必然是空的，
+ * 拿它判断「设置已加载」永远不成立，会在事件早于扩展触发时白等满 3 秒。
  */
-export async function waitForExtensionSettings(eventSource, event_types) {
-    if (hostContainer?.[EXTENSION_NAME]) return;
+export async function waitForExtensionSettings(container, eventSource, event_types) {
+    if (container?.[EXTENSION_NAME]) return;
     await new Promise((resolve) => {
         const timer = setTimeout(resolve, 3000);
         eventSource.once(event_types.EXTENSION_SETTINGS_LOADED, () => {
