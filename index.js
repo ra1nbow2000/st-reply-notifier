@@ -9,6 +9,15 @@ import { interceptFetchErrors, interceptToastrErrors } from './detect.js';
 import { renderSettingsUI } from './ui.js';
 
 jQuery(async () => {
+    try {
+        await main();
+    } catch (e) {
+        // ST 加载器只会把异常吞成「[object Event]」——真实栈在这里打出来
+        console.error(`[${EXTENSION_NAME}] 初始化失败:`, e);
+    }
+});
+
+async function main() {
     // 1. 等 ST 扩展设置载入完毕（initExtensions 先于 getSettings 的竞态，12-13 事故根因）
     await waitForExtensionSettings(eventSource, event_types);
 
@@ -37,4 +46,4 @@ jQuery(async () => {
     renderSettingsUI({ testNotify: testPipeline });
 
     console.log(`[${EXTENSION_NAME}] v2.0.0 已加载（fork 自 RaphllA/vertin-tips）`);
-});
+}
